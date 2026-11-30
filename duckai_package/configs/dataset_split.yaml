@@ -1,0 +1,164 @@
+# Cấu hình & kết quả huấn luyện mô hình phát hiện bộ phận vịt (DuckCare AI)
+#
+# Nguồn số liệu (đã đối chiếu):
+#   - Báo cáo đồ án mục 3.3.3, Bảng 3.23 / 3.24 / 3.25
+#   - Metadata thật đọc từ duckai_package/best.pt (train_args, train_results, names)
+#   - Mã suy luận: duck_cv_project/detector.py, duckai_package/tools/flip_geometry.py
+# Model chỉ phát hiện 2 lớp (than, chan). "Lật ngửa" KHÔNG phải lớp của model: đó là kết luận
+# từ luật hình học + chuỗi thời gian ở phần `inference` bên dưới.
+
+dataset_info:
+  dataset_name: "DuckCare_Duck_Parts_Dataset"
+  source: "Khung hình trích từ 20 nhóm video thực tế (vịt lật ngửa, vịt bình thường, video tham khảo)"
+  annotation_tool: "Roboflow (gán nhãn thủ công)"
+  format: "YOLOv8 (txt, bounding box)"
+  input_size: "640x640 (chuẩn hóa khi huấn luyện; ảnh gốc không đồng nhất, vd 1280x720 và 256x144)"
+  raw_images: 310
+  total_images_after_augmentation: 1301
+
+classes:           # THỨ TỰ khớp best.pt: names = {0: 'chan', 1: 'than'}
+  0:
+    name: "chan"
+    vietnamese: "Chân vịt"
+  1:
+    name: "than"
+    vietnamese: "Thân vịt"
+
+splits:            # chia 80/10/10 TRƯỚC, chỉ tăng cường tập train; val/test giữ ảnh gốc
+  raw:
+    train: 248     # 80%
+    val: 31        # 10%
+    test: 31       # 10%
+  after_augmentation:
+    train: 1239    # 248 ảnh gốc nhân thành 5 phiên bản
+    val: 31
+    test: 31
+  labels:
+    train: { chan: 3687, than: 7101 }
+    val:   { chan: 115,  than: 136 }
+    test:  { chan: 79,   than: 173 }      # tổng 252 nhãn
+    total: { chan: 3881, than: 7410 }
+  split_unit: "theo từng ảnh (KHÔNG theo từng video)"
+  leakage_note: >
+    Không có ảnh gốc nào nằm ở 2 tập, nhưng các khung hình liền kề của cùng một video có thể rơi vào
+    các tập khác nhau (dHash 64-bit: 9,7% ảnh test và 6,5% ảnh val gần như trùng ảnh train, khoảng cách
+    Hamming <= 5). Vì vậy chỉ số val/test phản ánh cảnh giống dữ liệu train, chưa phản ánh đầy đủ
+    khả năng tổng quát hóa sang video hoàn toàn mới.
+
+augmentation:
+  offline_on_train_only:       # tạo ra 5 phiên bản mỗi ảnh train
+    horizontal_flip: "50%"
+    rotation_degrees: 15       # ngẫu nhiên trong [-15, +15]
+    brightness: "±15%"
+  online_ultralytics:          # từ train_args của best.pt
+    mosaic: 1.0
+    close_mosaic: 10
+    fliplr: 0.5
+    flipud: 0.0                # KHÔNG lật dọc: lật dọc tạo ra dáng "chân lên trời" giả
+    degrees: 0.0
+    scale: 0.5
+    translate: 0.1
+    hsv_h: 0.015
+    hsv_s: 0.7
+    hsv_v: 0.4
+
+training_hyperparameters:      # từ train_args của best.pt (run seed 0) + Bảng 3.24
+  model_architecture: "YOLOv8n (khởi tạo từ yolov8n.pt - COCO, transfer learning)"
+  parameters_millions: 3.01
+  gflops: 8.1
+  weights_file_mb: 6.2
+  epochs_max: 100
+  early_stopping_patience: 20
+  batch_size: 16
+  imgsz: 640
+  optimizer: "SGD"
+  momentum: 0.937
+  weight_decay: 0.0005
+  lr0: 0.01
+  lrf: 0.001
+  cos_lr: true
+  amp: true
+  seeds: [0, 1, 2]             # 3 lần huấn luyện độc lập để đo độ ổn định
+  hardware: "Kaggle, GPU Tesla T4"
+  software: "Ultralytics 8.4.160"
+  best_checkpoint:
+    note: "Run seed 0: dừng sớm ở epoch 34 (patience 20), best.pt = epoch 14 (fitness = 0.1*mAP50 + 0.9*mAP50-95)"
+    stopped_epoch: 34
+    best_epoch: 14
+    val_precision: 0.808
+    val_recall: 0.681
+    val_map50: 0.754
+    val_map50_95: 0.342
+
+evaluation:
+  note: "Trung bình ± độ lệch chuẩn của 3 seed. P và R tính tại ngưỡng conf cho F1 lớn nhất; mAP trên toàn đường PR."
+  validation_all_classes:      # 31 ảnh
+    precision: "0.770 ± 0.021"
+    recall: "0.709 ± 0.021"
+    map50: "0.754 ± 0.008"
+    map50_95: "0.348 ± 0.007"
+  test:                        # 31 ảnh, 252 nhãn, ảnh gốc không tăng cường
+    than:
+      labels: 173
+      precision: "0.745 ± 0.047"
+      recall: "0.750 ± 0.018"
+      map50: "0.775 ± 0.030"
+      map50_95: "0.343 ± 0.003"
+    chan:
+      labels: 79
+      precision: "0.781 ± 0.061"
+      recall: "0.687 ± 0.050"
+      map50: "0.728 ± 0.014"
+      map50_95: "0.265 ± 0.008"
+    all_classes:
+      labels: 252
+      precision: "0.763 ± 0.042"
+      recall: "0.718 ± 0.033"
+      map50: "0.752 ± 0.009"     # 3 seed: 0.753 / 0.759 / 0.742
+      map50_95: "0.304 ± 0.006"
+  confusion_matrix_test_mean:    # Tab "Đánh giá & Ma trận Nhầm lẫn"
+    than: { tp: 130, fn: 41 }
+    chan: { tp: 54,  fn: 24 }
+  speed_ms_per_image_t4: { preprocess: 4.0, inference: 4.7, postprocess: 1.6, total: 10.3 }
+  limitations:
+    - "Tập test chỉ 31 ảnh (chan 79 nhãn): độ lệch chuẩn chỉ phản ánh dao động giữa các lần train, chưa phản ánh sai số do chọn tập test."
+    - "Recall lớp chan ~0.687: khoảng 31% box chân bị bỏ sót, làm giảm độ nhạy của luật hình học dựa trên chân."
+    - "Chưa có đánh giá hành vi theo nhãn bệnh được xác minh; kết quả video chỉ là kiểm thử thực nghiệm cỡ nhỏ (Bảng 3.27)."
+
+inference:                     # tham số vận hành thật trong app
+  detector_live: "duck_cv_project/detector.py (DuckCVDetector)"
+  detector_offline: "duckai_package/duck_detector.py (analyze_video, lấy mẫu 5 FPS)"
+  conf_threshold: 0.30         # live, offline và ảnh tĩnh dùng chung 0.30
+  nms_iou: 0.7
+  tracker:
+    type: "BoT-SORT"
+    config: "duckai_package/configs/duck_botsort.yaml"
+    track_high_thresh: 0.25
+    track_low_thresh: 0.10
+    new_track_thresh: 0.25
+    track_buffer: 30
+    match_thresh: 0.8
+    gmc_method: "sparseOptFlow"
+    with_reid: false
+  geometry_rules:              # duckai_package/tools/flip_geometry.py - 1 khung bị coi là "nghi lật ngửa" nếu đúng >= 1 luật
+    orientation: { ratio: 1.2, meaning: "rộng/cao >= 1.2 => thân NGANG (H); cao/rộng >= 1.2 => thân DỌC (V); còn lại => VUÔNG (S). Mỗi hướng dùng bộ luật khác nhau" }
+    y_rule:  { margin: 0.25, top_zone: 0.15, meaning: "H/S: tâm chân cao hơn tâm thân >= 0.25 * chiều cao thân (nhìn nghiêng). V: chỉ tính khi tâm chân nằm trong 15% trên cùng của box (tránh báo giả với vịt dọc quay đầu xuống)" }
+    span:    { ratio: 1.15, meaning: "khoảng cách ngang 2 chân / bề ngang thân >= 1.15" }
+    flank:   { min_offset: 0.25, span_ratio: 0.75, meaning: "chân ở cả 2 bên thân và dang >= 0.75 * kích thước thân; xét theo trục X (mọi hướng) và thêm trục Y cho thân H/S (nhìn từ trên, vịt ngửa bụng)" }
+    protrude: { min_offset: 0.45, min_legs: 2, meaning: "(thân V/S) >= 2 chân có tâm lòi ra ngoài mép bên thân (|lệch ngang| >= 0.45 * bề ngang)" }
+    overlap: { min_fraction: 0.60, min_legs: 2, meaning: ">= 2 box chân có >= 60% diện tích nằm trong box thân" }
+    leg_assignment: { rule: "thân chứa tâm chân được ưu tiên; nếu không có thì thân gần nhất trong |dx|<=1.2W, |dy|<=1.0H", shared_by: "live, offline, ảnh tĩnh" }
+    motion_normalization: "độ lệch chuẩn vị trí chia cho sqrt(rộng*cao) của thân (không chia riêng cho chiều cao) để vịt nằm ngang/dọc được so sánh công bằng"
+  temporal_rules_flip:         # NHÁNH 1 - lật ngửa, đã tích hợp trong app
+    sliding_window_frames: 30
+    flip_ratio_min: 0.70
+    immobility_move_ratio_max: 0.35
+    leg_hold_frames: 15        # chân bị che: giữ trạng thái khung trước tối đa 15 khung
+    suspect_seconds: 1.0       # >= 1.0 s tích lũy -> NGHI VẤN (cam)
+    alert_seconds: 2.5         # >= 2.5 s tích lũy -> CẢNH BÁO NGUY CẤP (đỏ)
+    track_handover_max_gap_seconds: 1.5
+    offline_min_alert_seconds: 2.5
+  temporal_rules_behavior:     # NHÁNH 2 - tách đàn/bất động dài hạn: chỉ nguyên mẫu trong duckai_package, CHƯA tích hợp vào app
+    config: "duckai_package/configs/duck_behavior_rules.json"
+    suspect_seconds: 30
+    alert_seconds: 40

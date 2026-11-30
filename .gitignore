@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Kết quả sinh ra khi chạy
+evidence/
+ket_qua_danh_gia/
+outputs/
+data/
+
+# Weights sao lưu
+duckai_package/*backup*.pt
+
+GOP_Y_SUA_BAO_CAO.md
+.claude/
+.gemini/
+docs/
