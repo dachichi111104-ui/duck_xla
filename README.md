@@ -20,13 +20,13 @@ Nhấp đúp `CHAY_APP_DEMO.bat`, hoặc:
 .venv\Scripts\python.exe app.py
 ```
 
-Đánh giá ma trận nhầm lẫn trên thư mục có `binh_thuong/` và `lat_ngua/` chứa video:
+Nút **Ma Trận Nhầm Lẫn** hiển thị ma trận từ các video đã chạy phân tích hết ở màn hình chính (video trong `binh_thuong/` hoặc `lat_ngua/` tự có nhãn, video khác gán nhãn ngay trong bảng). Đánh giá hàng loạt bằng dòng lệnh:
 
 ```powershell
 .venv\Scripts\python.exe evaluation.py D:\du_lieu_danh_gia
 ```
 
-Ảnh bằng chứng lưu ở `evidence/`, kết quả đánh giá ở `ket_qua_danh_gia/`.
+Ảnh bằng chứng lưu ở `evidence/`, kết quả đánh giá ở `ket_qua_danh_gia/` (cả hai nằm trong thư mục dự án này).
 
 ## Cấu trúc
 

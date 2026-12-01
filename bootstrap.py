@@ -14,6 +14,9 @@ APP_DIR = Path(__file__).resolve().parent
 # ROOT_DIR cũng là nơi chứa thư mục evidence/ và ket_qua_danh_gia/.
 ROOT_DIR = APP_DIR.parent if (APP_DIR.parent / "duckai_package").is_dir() else APP_DIR
 
+# Kết quả sinh ra khi chạy (evidence/, ket_qua_danh_gia/) luôn nằm TRONG thư mục này, không ghi ra thư mục cha.
+OUTPUT_DIR = APP_DIR
+
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 

@@ -28,10 +28,11 @@ from PyQt6.QtWidgets import (
 
 # Thêm đường dẫn project (xem bootstrap.py)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bootstrap import ROOT_DIR
+from bootstrap import ROOT_DIR, OUTPUT_DIR
 
 from duck_cv_project.detector import DuckCVDetector
 from duck_cv_project.confusion_dialog import ConfusionMatrixDialog
+from duck_cv_project.test_history import TestHistory
 
 
 class DuckCVDemoApp(QMainWindow):
@@ -89,9 +90,12 @@ class DuckCVDemoApp(QMainWindow):
         self.current_ai_frame: np.ndarray | None = None
         self.current_input_frame: np.ndarray | None = None
         self.last_stats: dict = {}
-        self.evidence_dir: Path = ROOT_DIR / "evidence"
+        self.evidence_dir: Path = OUTPUT_DIR / "evidence"
         self.evidence_dir.mkdir(parents=True, exist_ok=True)
         self.auto_saved_first_alert: bool = False
+        # Lịch sử các video đã chạy test (nguồn dữ liệu của trang Ma trận nhầm lẫn)
+        self.history = TestHistory(OUTPUT_DIR / "ket_qua_danh_gia" / "lich_su_test.json")
+        self._reset_run_stats()
 
         # Xây dựng giao diện & Áp dụng theme
         self._init_ui()
@@ -147,7 +151,7 @@ class DuckCVDemoApp(QMainWindow):
         self.btn_confusion.setIconSize(QSize(16, 16))
         self.btn_confusion.setFixedHeight(38)
         self.btn_confusion.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_confusion.setToolTip("Đánh giá khối phân tích hành vi trên tập clip đã gán nhãn (binh_thuong/ và lat_ngua/)")
+        self.btn_confusion.setToolTip("Ma trận nhầm lẫn của các video đã chạy phân tích")
         self.btn_confusion.setStyleSheet("""
             QPushButton {
                 background-color: #FFFFFF;
@@ -625,7 +629,7 @@ class DuckCVDemoApp(QMainWindow):
     # ==================== NẠP VIDEO ====================
 
     def _choose_video_file(self):
-        start_dir = str(ROOT_DIR / "data" / "videos") if (ROOT_DIR / "data" / "videos").exists() else str(ROOT_DIR)
+        start_dir = str(OUTPUT_DIR / "data" / "videos") if (OUTPUT_DIR / "data" / "videos").exists() else str(OUTPUT_DIR)
         file_path, _ = QFileDialog.getOpenFileName(
             self,
             "Chọn tệp video đàn vịt để phân tích",
@@ -699,7 +703,34 @@ class DuckCVDemoApp(QMainWindow):
         self.lbl_output_badge.setText("Sẵn sàng phân tích")
         self.lbl_output_footer.setText("Trạng thái: Nhấn '[Bắt Đầu Phân Tích]' để mô hình AI phát hiện và chẩn đoán")
 
+    def _reset_run_stats(self):
+        self.run_pred = 0
+        self.run_first_alert = None
+        self.run_max_inv = 0.0
+        self.run_frames = 0
+
+    def _accumulate_run_stats(self, stats: dict):
+        """Gom kết quả mức video trong lúc phân tích (cùng tiêu chí với evaluation.predict_clip)."""
+        self.run_frames += 1
+        cur_sec = self.ai_frame_idx / self.fps if self.fps > 0 else 0.0
+        for tr in stats.get("tracks", []):
+            self.run_max_inv = max(self.run_max_inv, float(tr.get("inv_sec", 0.0)))
+            if tr.get("level") == "ALERT":
+                self.run_pred = 1
+                if self.run_first_alert is None:
+                    self.run_first_alert = round(cur_sec, 2)
+
+    def _record_finished_run(self):
+        if not self.video_path or self.run_frames == 0:
+            return
+        try:
+            self.history.add_run(self.video_path, self.run_pred, self.run_first_alert, self.run_max_inv,
+                                 self.total_frames / self.fps if self.fps > 0 else 0.0)
+        except Exception as e:
+            print(f"[DuckCVDemoApp WARNING] Khong luu duoc lich su test: {e}")
+
     def _reset_ai_results(self):
+        self._reset_run_stats()
         """Xóa bộ đếm theo dõi, khung hình, bảng số liệu và màu cảnh báo của lần phân tích trước."""
         self.detector.reset()
         self.current_ai_frame = None
@@ -854,6 +885,7 @@ class DuckCVDemoApp(QMainWindow):
         self.ai_timer.stop()
 
     def _stop_ai_video(self):
+        self._reset_run_stats()
         self.ai_timer.stop()
         self.ai_is_playing = False
         self.btn_ai_play.setText(" Bắt Đầu Phân Tích")
@@ -906,13 +938,10 @@ class DuckCVDemoApp(QMainWindow):
             return
         ret, frame = self.ai_cap.read()
         if not ret:
-            # Hết video thì lặp lại từ đầu
-            self.ai_cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-            self.detector.reset()
-            ret, frame = self.ai_cap.read()
-            if not ret:
-                self._stop_ai_video()
-                return
+            # Hết video: ghi kết quả vào lịch sử test (cho Ma trận nhầm lẫn) rồi dừng ở đầu video
+            self._record_finished_run()
+            self._stop_ai_video()
+            return
 
         self.ai_frame_idx = max(0, int(self.ai_cap.get(cv2.CAP_PROP_POS_FRAMES)) - 1)
         self.slider_ai_time.setValue(self.ai_frame_idx)
@@ -942,6 +971,8 @@ class DuckCVDemoApp(QMainWindow):
 
         self.current_ai_frame = out_frame
         self.last_stats = stats
+        if self.ai_is_playing:
+            self._accumulate_run_stats(stats)
 
         # HIỂN THỊ HÌNH ẢNH OUTPUT ĐÃ VẼ BOUNDING BOX
         self._show_frame(out_frame, self.lbl_output_screen, self.stack_output)
@@ -1144,19 +1175,11 @@ class DuckCVDemoApp(QMainWindow):
     # ==================== ĐÁNH GIÁ & MA TRẬN NHẦM LẪN ====================
 
     def _open_confusion_dialog(self):
-        """Mở hộp thoại đánh giá khối phân tích hành vi bằng ma trận nhầm lẫn 2x2."""
+        """Mở trang Ma trận nhầm lẫn tính từ các video đã chạy phân tích."""
         if self.ai_is_playing:
             self._pause_ai_video()
-        dlg = ConfusionMatrixDialog(
-            detector_kwargs=self.detector_kwargs,
-            default_dir=ROOT_DIR / "data" / "danh_gia",
-            out_dir=ROOT_DIR / "ket_qua_danh_gia",
-            parent=self,
-        )
+        dlg = ConfusionMatrixDialog(history=self.history, out_dir=OUTPUT_DIR / "ket_qua_danh_gia", parent=self)
         dlg.exec()
-        if dlg.worker is not None:
-            # Lượt đánh giá đã đặt lại bộ đếm ID dùng chung của tracker -> màn hình chính phải bám vết lại
-            self.detector.reset()
         dlg.deleteLater()
 
     # ==================== TIỆN ÍCH & GIAO DIỆN THEME ====================
