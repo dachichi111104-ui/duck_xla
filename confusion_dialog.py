@@ -24,13 +24,14 @@ from duck_cv_project.evaluation import LABEL_NAMES, ClipResult, confusion_matrix
 
 
 class ConfusionMatrixDialog(QDialog):
-    COLS = ["STT", "Video đã test", "Nhãn thực tế", "Dự đoán", "Kết quả", "Cảnh báo đầu tiên",
-            "Thời gian ngửa lớn nhất", "Thời điểm test"]
+    COLS = ["STT", "Video đã test", "Nhãn thực tế", "Dự đoán", "Kết quả", "Cảnh báo đầu",
+            "Ngửa lớn nhất", "Thời điểm test"]
 
     def __init__(self, history, out_dir: Path, parent=None):
         super().__init__(parent)
         self.setWindowTitle("MA TRẬN NHẦM LẪN — Các video đã chạy phân tích")
-        self.resize(1180, 740)
+        self.resize(1000, 520)
+        self.setMinimumSize(900, 460)
         self.history = history
         self.out_dir = Path(out_dir)
         self.results: list[ClipResult] = []
@@ -41,19 +42,24 @@ class ConfusionMatrixDialog(QDialog):
     # ------------------------------------------------------------------ UI
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(10)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(8)
 
-        note = QLabel("Ma trận được tính từ <b>các video đã chạy phân tích hết</b> ở màn hình chính. "
-                      "Video nằm trong thư mục <b>binh_thuong/</b> hoặc <b>lat_ngua/</b> tự có nhãn; "
-                      "video khác hãy chọn <b>Nhãn thực tế</b> trong bảng. Dự đoán &quot;Bất thường&quot; = đã có "
-                      "cảnh báo đỏ.")
+        top = QHBoxLayout()
+        btn_back = QPushButton("  Quay lại")
+        btn_back.setIcon(qta.icon("fa5s.arrow-left", color="#1E293B"))
+        btn_back.setObjectName("BtnSecondary")
+        btn_back.clicked.connect(self.close)
+        top.addWidget(btn_back)
+        note = QLabel("Tính từ các video đã phân tích hết. Dự đoán Bất thường = có cảnh báo đỏ. "
+                      "Video chưa có nhãn: chọn Nhãn thực tế trong bảng.")
         note.setObjectName("Muted"); note.setWordWrap(True)
-        root.addWidget(note)
+        top.addWidget(note, 1)
+        root.addLayout(top)
 
         mid = QHBoxLayout(); mid.setSpacing(12)
         left = QFrame(); left.setObjectName("Card")
-        ll = QVBoxLayout(left); ll.setContentsMargins(14, 12, 14, 12); ll.setSpacing(8)
+        ll = QVBoxLayout(left); ll.setContentsMargins(10, 8, 10, 8); ll.setSpacing(6)
         t = QLabel("MA TRẬN NHẦM LẪN 2x2 (MỨC VIDEO)"); t.setObjectName("Title")
         ll.addWidget(t)
         self.matrix_widget = QWidget()
@@ -65,17 +71,17 @@ class ConfusionMatrixDialog(QDialog):
         g.addWidget(self._axis("Bất thường"), 2, 0)
         self.cell = {}
         for key, r, c in (("tn", 1, 1), ("fp", 1, 2), ("fn", 2, 1), ("tp", 2, 2)):
-            lab = QLabel(); lab.setAlignment(Qt.AlignmentFlag.AlignCenter); lab.setMinimumSize(150, 92)
+            lab = QLabel(); lab.setAlignment(Qt.AlignmentFlag.AlignCenter); lab.setMinimumSize(90, 60)
             g.addWidget(lab, r, c); self.cell[key] = lab
         ll.addWidget(self.matrix_widget)
         self.lbl_metrics = QLabel(); self.lbl_metrics.setTextFormat(Qt.TextFormat.RichText)
         self.lbl_metrics.setObjectName("Metrics")
         ll.addWidget(self.lbl_metrics)
         ll.addStretch()
-        mid.addWidget(left, 4)
+        mid.addWidget(left, 2)
 
         right = QFrame(); right.setObjectName("Card")
-        rl = QVBoxLayout(right); rl.setContentsMargins(14, 12, 14, 12); rl.setSpacing(8)
+        rl = QVBoxLayout(right); rl.setContentsMargins(10, 8, 10, 8); rl.setSpacing(6)
         t2 = QLabel("CÁC VIDEO ĐÃ TEST"); t2.setObjectName("Title")
         rl.addWidget(t2)
         self.table = QTableWidget(0, len(self.COLS))
@@ -86,12 +92,15 @@ class ConfusionMatrixDialog(QDialog):
         hv = self.table.horizontalHeader()
         hv.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         hv.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnHidden(0, True)   # STT và thời điểm test ẩn cho gọn (thời điểm xem ở tooltip)
+        self.table.setColumnHidden(7, True)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         rl.addWidget(self.table, 1)
-        mid.addWidget(right, 7)
+        mid.addWidget(right, 3)
         root.addLayout(mid, 1)
 
         foot = QHBoxLayout()
-        self.btn_clear = QPushButton("  Xóa lịch sử test")
+        self.btn_clear = QPushButton("  Xóa lịch sử")
         self.btn_clear.setIcon(qta.icon("fa5s.trash", color="#B91C1C"))
         self.btn_clear.setObjectName("BtnDanger")
         self.btn_clear.clicked.connect(self._clear_history)
@@ -105,8 +114,6 @@ class ConfusionMatrixDialog(QDialog):
             b.setObjectName("BtnSecondary"); foot.addWidget(b)
         self.btn_csv.clicked.connect(self._export_csv)
         self.btn_png.clicked.connect(self._export_png)
-        btn_close = QPushButton("Đóng"); btn_close.setObjectName("BtnSecondary"); btn_close.clicked.connect(self.close)
-        foot.addWidget(btn_close)
         root.addLayout(foot)
 
     def _axis(self, text: str, corner: bool = False) -> QLabel:
@@ -124,7 +131,7 @@ class ConfusionMatrixDialog(QDialog):
             #Muted { color: #64748B; }
             #Axis { background-color: #F1F5F9; border: 1px solid #E2E8F0; border-radius: 6px; font-weight: 700; padding: 4px 8px; }
             #AxisCorner { color: #64748B; font-style: italic; padding: 4px 8px; }
-            #Metrics { font-size: 12px; padding-top: 6px; }
+            #Metrics { font-size: 11px; padding-top: 2px; }
             #BtnPrimary { background-color: #16A34A; color: white; font-weight: 700; border: none; border-radius: 8px; padding: 8px 14px; }
             #BtnPrimary:hover { background-color: #15803D; }
             #BtnPrimary:disabled { background-color: #94A3B8; }
@@ -162,7 +169,7 @@ class ConfusionMatrixDialog(QDialog):
                 if c != 1:
                     it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 if c == 1:
-                    it.setToolTip(rec.path)
+                    it.setToolTip(f"{rec.path}\nTest lúc {rec.tested_at}")
                 if c == 4 and cr:
                     it.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
                     it.setForeground(QColor("#15803D" if cr.correct else "#DC2626"))
@@ -202,7 +209,7 @@ class ConfusionMatrixDialog(QDialog):
         for k, lab in self.cell.items():
             bg, fg, name = style[k]
             pct = f"{100 * vals[k] / total:.1f}%" if total else "–"
-            lab.setText(f"<div style='font-size:26px;font-weight:800'>{vals[k]}</div>"
+            lab.setText(f"<div style='font-size:20px;font-weight:800'>{vals[k]}</div>"
                         f"<div style='font-size:11px'>{name}<br>{pct}</div>")
             lab.setStyleSheet(f"background-color:{bg};color:{fg};border:1px solid #CBD5E1;border-radius:8px;")
         if cm is None or total == 0:
